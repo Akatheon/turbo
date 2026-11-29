@@ -4,9 +4,10 @@
 # Use is governed by LICENSE.
 set -euo pipefail
 
-VERSION=1.2.5
-SHA256=bc0c196476894c98be176bae290c7c5e0efd56c0176db63f51b36ddfe9b91411
-URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/$VERSION/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
+VERSION=1.3.0-dev
+SHA256=5b05df086ffc7e10cf7e2fde37a5f4c1c554e089f11e5308e1f5368c5f42fd7a
+# staging only (not a release): the 1.3.0-dev test archive b4, from a staging path
+URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/staging/1.3.0-dev-b4/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
 
 if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
   echo "Akatheon Turbo runs on Linux x86_64 runners (this one is $(uname -s)-$(uname -m))" >&2
