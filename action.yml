@@ -8,7 +8,7 @@ branding:
   color: purple
 inputs:
   mode:
-    description: "shadow (run everything, report what would have been skipped) | enforce (run the selected tests only) | record (certificates for this commit) | refresh (update the last certificates for this commit)"
+    description: "shadow (run everything, report what would have been skipped) | enforce (run the selected tests only) | record (certificates for this commit) | refresh (update the last certificates for this commit) | plan (run no test: size a sharded job's matrix, one job when the selection fits one shard)"
     default: shadow
   command:
     description: The test command as you run it today, for example "python -m pytest -n 4 tests"
@@ -37,6 +37,12 @@ inputs:
   backstop:
     description: "none | merge-queue (on the merge queue's run, merge_group, every test runs as the last check before a merge)"
     default: none
+  shards:
+    description: "plan: the number of shard jobs the suite runs in today (default - pytest-split's --splits N or pytest-shard's --num-shards N in the command)"
+    default: ""
+  one-job-max:
+    description: "plan: one job runs the selection when it holds at most this many tests (default - when it fits one shard's share, by pytest-split's .test_durations where the repository keeps them, else by count)"
+    default: ""
 outputs:
   selected:
     description: Tests selected
@@ -47,6 +53,18 @@ outputs:
   receipt:
     description: Path of the signed receipt
     value: ${{ steps.run.outputs.receipt }}
+  matrix:
+    description: "plan: the sharded job's matrix as JSON (an include list of {group, splits}), for strategy.matrix: fromJSON(...)"
+    value: ${{ steps.run.outputs.matrix }}
+  fits-one-job:
+    description: "plan: true when one job runs the whole selection"
+    value: ${{ steps.run.outputs.fits-one-job }}
+  skip:
+    description: "plan: true when no job need run (nothing selected, and the change touches no test file, conftest or pytest setting); the matrix still holds one job"
+    value: ${{ steps.run.outputs.skip }}
+  basis:
+    description: "plan: why: the durations or counts it compared, or why every shard runs (no certificates, unlicensed, ...)"
+    value: ${{ steps.run.outputs.basis }}
 runs:
   using: composite
   steps:
@@ -71,6 +89,8 @@ runs:
         AKCI_TELEMETRY: ${{ inputs.telemetry }}
         AKCI_JOB_KEY: ${{ inputs.job-key }}
         AKCI_BACKSTOP: ${{ inputs.backstop }}
+        AKCI_SHARDS: ${{ inputs.shards }}
+        AKCI_ONE_JOB_MAX: ${{ inputs.one-job-max }}
         AKCI_GITHUB_TOKEN: ${{ github.token }}
       run: bash "${{ github.action_path }}/run.sh"
     - name: Save certificates
