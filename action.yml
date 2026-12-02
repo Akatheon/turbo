@@ -19,11 +19,17 @@ inputs:
   certs-dir:
     description: Where the certificates live on the runner
     default: .akatheon-ci
+  suite:
+    description: "A name for this suite's certificates, the same in its refresh, plan and test jobs: give each lane of a matrix its own (a Python version), or two suites in one repository different names (default - none: the command and the certificates folder tell suites apart)"
+    default: ""
   base:
     description: Override the revision the certificates describe (default - the one recorded with them)
     default: ""
   signing-key:
-    description: A private signing seed (64 hex characters) from a secret, to sign receipts; without one a fresh key signs
+    description: A private signing seed (64 hex characters) from a secret, to sign receipts; with refresh or record it also signs the certificates; without one a fresh key signs receipts
+    default: ""
+  public-key:
+    description: "The public key (64 hex characters) of your signing-key: certificates it did not sign, or that changed after, are not read, and every test runs (a fork's pull request has no secrets but can check this)"
     default: ""
   license-key:
     description: "Your Akatheon Turbo key (secrets.AKATHEON_CI_TOKEN). Public repositories need none; a private one without a valid key runs every test, with a notice, and never fails because of it"
@@ -68,13 +74,24 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Akatheon Turbo suite
+      id: suite
+      shell: bash
+      env:
+        AKCI_COMMAND: ${{ inputs.command }}
+        AKCI_CERTS_DIR: ${{ inputs.certs-dir }}
+        AKCI_SUITE: ${{ inputs.suite }}
+      run: bash "${{ github.action_path }}/run.sh" key
     - name: Restore certificates
+      id: restore
       if: inputs.mode != 'record'
       uses: actions/cache/restore@v4
       with:
-        path: ${{ inputs.certs-dir }}/certs.json
-        key: akatheon-ci-certs-${{ github.event.pull_request.base.sha || github.sha }}
-        restore-keys: akatheon-ci-certs-
+        path: |
+          ${{ inputs.certs-dir }}/certs.json
+          ${{ inputs.certs-dir }}/certs.sig
+        key: akatheon-turbo-certs-${{ steps.suite.outputs.id }}-${{ github.event.pull_request.base.sha || github.sha }}
+        restore-keys: akatheon-turbo-certs-${{ steps.suite.outputs.id }}-
     - name: Akatheon Turbo
       id: run
       shell: bash
@@ -83,8 +100,11 @@ runs:
         AKCI_COMMAND: ${{ inputs.command }}
         AKCI_FILE_MODE: ${{ inputs.file-mode }}
         AKCI_CERTS_DIR: ${{ inputs.certs-dir }}
+        AKCI_SUITE: ${{ inputs.suite }}
+        AKCI_CERTS_RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
         AKCI_BASE: ${{ inputs.base }}
         AKCI_SIGNING_KEY: ${{ inputs.signing-key }}
+        AKCI_PUBLIC_KEY: ${{ inputs.public-key }}
         AKCI_LICENSE_KEY: ${{ inputs.license-key }}
         AKCI_TELEMETRY: ${{ inputs.telemetry }}
         AKCI_JOB_KEY: ${{ inputs.job-key }}
@@ -92,10 +112,12 @@ runs:
         AKCI_SHARDS: ${{ inputs.shards }}
         AKCI_ONE_JOB_MAX: ${{ inputs.one-job-max }}
         AKCI_GITHUB_TOKEN: ${{ github.token }}
-      run: bash "${{ github.action_path }}/run.sh"
+      run: exec bash "${{ github.action_path }}/run.sh"
     - name: Save certificates
       if: inputs.mode == 'record' || inputs.mode == 'refresh'
       uses: actions/cache/save@v4
       with:
-        path: ${{ inputs.certs-dir }}/certs.json
-        key: akatheon-ci-certs-${{ github.sha }}
+        path: |
+          ${{ inputs.certs-dir }}/certs.json
+          ${{ inputs.certs-dir }}/certs.sig
+        key: akatheon-turbo-certs-${{ steps.suite.outputs.id }}-${{ github.sha }}

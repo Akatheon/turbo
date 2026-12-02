@@ -4,8 +4,8 @@
 # Use is governed by LICENSE.
 set -euo pipefail
 
-VERSION=1.3.1
-SHA256=80a700fc76cecfdab14caadcbb18055206899a39314e9a316f4d53d1dc5909e6
+VERSION=1.3.2
+SHA256=d9c8265d490d6e407548303e1fa844c38f31dae6dfcc34c526d82e6ea738819e
 URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/$VERSION/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
 
 if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
@@ -37,4 +37,4 @@ fi
 
 export AKCI_PLUGIN_DIR="$DIR/poly"
 export AKCI_RT_LIB="$DIR/lib/libak_rt.so"
-exec "$DIR/bin/akatheon-ci" action
+exec "$DIR/bin/akatheon-ci" action "$@"

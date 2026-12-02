@@ -42,14 +42,23 @@ jobs:
 ```
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.2: certificates an earlier Turbo recorded are not read. Pull requests run the full suite, and say so,
-until main's next `refresh` records every test again (once).
+Upgrading from 1.3.1 or 1.2: certificates an earlier Turbo recorded are not read. Pull requests run the full suite, and
+say so, until main's next `refresh` records every test again (once). Since 1.3.2 the cache key names the suite, so
+entries an earlier Turbo saved are never restored; GitHub evicts them after 7 days unused.
 Recording sets up your session, package and module fixtures once per recording process, so a fixture that builds a
 wheel or starts a server runs once per process, not once per test. When your command uses `-n` (pytest-xdist), your
 conftest's guards for parallel workers still hold. A test that cannot be recorded alongside others is recorded again on
 its own.
-Certificates live in GitHub's Actions cache. A pull request whose base has none (GitHub evicts cache entries unused
-for 7 days) runs the full suite and says so.
+Certificates live in GitHub's Actions cache, one set per suite: the certificates folder, the runner's OS and
+architecture, the `suite` input and your test command's own arguments name it, leaving out the options that only split
+or parallelise a run (`--splits`, `--group`, `--num-shards`, `--shard-id`, `-n`, `--dist`). So the refresh, the plan and
+every shard of one suite share certificates, and a second suite in the same repository keeps its own. A pull request
+whose base has none (GitHub evicts cache entries unused for 7 days) runs the full suite and says so. A `certs.json`
+committed in the repository is never read.
+
+In a matrix of Python versions, give each version its own `suite` (for example `suite: py${{ matrix.python }}`) in its
+refresh and its test jobs. Certificates recorded under one Python version select nothing under another: every test
+runs, and the summary says so. Recording needs Python 3.12 or later, so a lane on 3.10 or 3.11 always runs every test.
 
 ## Inputs
 
@@ -59,8 +68,10 @@ for 7 days) runs the full suite and says so.
 | `command` | (required) | your test command, as you run it today |
 | `file-mode` | | `record` and `refresh`: test files to record whole, in one process, one per line (rarely needed: shared fixtures are set up once already) |
 | `certs-dir` | `.akatheon-ci` | where certificates live on the runner |
+| `suite` | | a name for this suite's certificates, the same in its refresh, plan and test jobs: one per Python version in a matrix, or one per suite when a repository has several |
 | `base` | | override the revision the certificates describe |
-| `signing-key` | | a private signing seed (64 hex characters) from a secret, to sign receipts with your own key |
+| `signing-key` | | a private signing seed (64 hex characters) from a secret, to sign receipts with your own key; with `refresh` or `record` it also signs the certificates |
+| `public-key` | | the public key of your `signing-key` (64 hex characters; the refresh job's summary shows it): certificates it did not sign, or that changed after, are not read and every test runs. It is not a secret, so pull requests from forks check it too |
 | `license-key` | | your Akatheon Turbo key, from a secret; public repositories need none |
 | `telemetry` | `on` | with a key: the run's numeric summary goes to Akatheon (below); `off` sends nothing (Enterprise keys; with Team and Growth keys it stays on) |
 | `job-key` | | in a matrix workflow, `${{ toJSON(matrix) }}`, so each matrix job's summary counts once |
@@ -75,8 +86,11 @@ Outputs: `selected`, `known` (tests with certificates) and `receipt` (the signed
 
 A suite split across shard jobs (pytest-split, pytest-shard) can ask Turbo first how many jobs a pull request needs. The
 plan job installs nothing and runs no test. It answers with one job when the selection fits one shard's share, every
-shard otherwise (and on every path where it cannot tell), and `skip: true` when nothing is selected and the change
-touches no test file, conftest or pytest setting.
+shard otherwise (and on every path where it cannot tell), and `skip: true` when nothing is selected, every collected
+test has a certificate, and the change touches no test file, conftest or pytest setting. Without pytest-split's
+`.test_durations` it sizes by the test times the certificates recorded. The plan's certificates do not depend on the
+Python version, so it can run before `actions/setup-python`; in a Python matrix, give it the same `suite` as the lane
+whose shards it sizes.
 
 ```yaml
 jobs:
@@ -124,6 +138,10 @@ jobs:
 A branch rule that requires each shard job by name ("tests (1)", "tests (2)", ...) waits forever for shards the plan
 did not run. Require one job that needs them all, as `tests-done` above.
 
+A shard job that cannot run the selection while others may (no certificates in that job, a failed fetch of their
+commit) runs every test, without its split, and says so: another shard's share of the selection is not its share of
+the whole suite, so a selected test could otherwise run in neither.
+
 ## What it selects, and the switches
 
 Turbo runs the tests whose recorded inputs a change can reach: the code each test ran, the files it read, the folders
@@ -168,7 +186,10 @@ numeric summary:
 
 Without a key, nothing is sent to Akatheon. Model API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `GOOGLE_API_KEY`, `AZURE_API_KEY`), the licence key and the signing key are removed from the test processes it starts,
-so a run never bills a model.
+so a run never bills a model. Since 1.3.2 the licence key, the signing key and the job's GitHub token are also out of
+every process environment a test can read, its parents' included. Turbo refuses to run on `pull_request_target` when
+the checkout is not the base commit: that event runs with your repository's secrets and cache, so a pull request's own
+code must not run there. Use `pull_request`.
 
 ## See it run
 
