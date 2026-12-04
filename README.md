@@ -142,19 +142,21 @@ A shard job that cannot run the selection while others may (no certificates in t
 commit) runs every test, without its split, and says so: another shard's share of the selection is not its share of
 the whole suite, so a selected test could otherwise run in neither.
 
-## What it selects, and the switches
+## What it selects, and the strict switch
 
-Turbo runs the tests whose recorded inputs a change can reach: the code each test ran, the files it read, the folders
-it listed and the files it looked for and did not find. Since 1.3.1 a change to module-level code, an import of the
-standard library or of an installed package, a comment, or the manifest of a project your tests don't install narrows to
-the tests it can reach. To turn these narrowings off, set `AKATHEON_CI_N131: none` in the step's `env`; to turn one
-rule off, `AKATHEON_CI_N131_<RULE>: 0` (rules: `imports`, `consts`, `methods`, `pyproject`, `comments`, `siblings`,
-`overloads`, `writers`, `scoped`).
+Turbo runs the tests whose recorded inputs a change can reach: the executed code structure, configuration files, data
+fixtures, environment keys, and child processes each test depends on. A test none of whose inputs a change reaches is
+skipped; when Turbo cannot tell, the test runs.
 
-## Requirements
+For diagnostics, set `AKATHEON_STRICT_MODE: 1` in the step's `env`: every narrowing is turned off and each test file with
+a selected test runs whole, so a run never selects fewer tests than the default.
 
-- Linux x86_64 runners (checked on Ubuntu 22.04 and 24.04).
-- pytest, with Python 3.12 or later in the test environment; or Vitest or Jest (checked on Node 22).
+## Compatibility
+
+- **Self-Serve GA Today:** pytest on Python 3.12 or later, and Vitest or Jest on Node 22 or later, on Linux x86_64
+  GitHub Actions runners (checked on Ubuntu 22.04 and 24.04). A lane on Python 3.10 or 3.11 runs every test, safely.
+- **Guided Design-Partner Preview (CLI):** Playwright, Rust, Go, Ruby RSpec, CircleCI, Buildkite, and Mobile CI
+  Gatekeeper, with Akatheon's help ([turbo.akatheon.com](https://turbo.akatheon.com)).
 - `actions/checkout`'s default one-commit checkout is enough: the action fetches the commit its certificates describe
   from `origin`, and runs the full suite (saying so in the summary) if it cannot.
 
@@ -171,31 +173,59 @@ rule off, `AKATHEON_CI_N131_<RULE>: 0` (rules: `imports`, `consts`, `methods`, `
 
 ## What it downloads and what it sends
 
-The action downloads one release archive from `dl.akatheon.com`, pinned by SHA-256 in `run.sh`, and refuses to run
-anything that does not match. Zero source code, secrets, test names, or logs ever leave your runner (optional numeric
+The action downloads one release archive from `dl.akatheon.com`, pinned by SHA-256 in `run.sh`, and runs nothing that
+does not match. When the archive cannot be downloaded or does not match, none of it runs: your test command runs as
+written, every test, and the job summary says why. Akatheon never blocks a build. To keep even that download inside your
+network, mirror the archive and set `AKATHEON_TURBO_URL` to it in the step's `env`; the SHA-256 check still applies.
+Zero source code, secrets, test names, or logs ever leave your runner (optional numeric
 receipt summary can be disabled with `telemetry: off`). Certificates stay in your repository's Actions cache, and
 receipts on the runner and in your job's summary.
 
-With a valid key, and unless `telemetry` is `off`, the action makes two calls to `turbo.akatheon.com`, each authenticated
-with that key (Akatheon's own credential), limited to 5 seconds and never able to fail the job. Before the tests, it checks the subscription. After them, it sends the run's
-numeric summary:
+The licence key is checked on the runner, against Akatheon's public key, with no network call. With a valid key, and
+unless `telemetry` is `off`, the action makes two calls to `turbo.akatheon.com`, each authenticated with that key
+(Akatheon's own credential), limited to 5 seconds and never able to fail the job. Before the tests, it asks about the
+subscription without waiting for the answer: the tests start when they are ready, and an answer that comes later applies
+at the end of the run (a cancellation) or on the next run (an upgrade). After the tests, it sends the run's numeric
+summary:
 - test counts and seconds;
 - the commit and the receipt's SHA-256 and signature;
 - GitHub's numeric repository ID, run ID and pull request number, and a hash of the job's name (and of `job-key`);
 - the same numbers in a canonical form, signed with the receipt's key, so they can be checked without the receipt.
 
-Without a key, nothing is sent to Akatheon. Model API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+Without a key, or with `telemetry: off`, nothing is sent to Akatheon. Model API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `GOOGLE_API_KEY`, `AZURE_API_KEY`), the licence key and the signing key are removed from the test processes it starts,
 so a run never bills a model. Since 1.3.2 the licence key, the signing key and the job's GitHub token are also out of
-every process environment a test can read, its parents' included. Turbo refuses to run on `pull_request_target` when
+every process environment a test can read, its parents' included, and since 1.3.3 the receipt key is held in memory
+only, never written to disk, and no request to Akatheon is in flight while tests run. Turbo refuses to run on `pull_request_target` when
 the checkout is not the base commit: that event runs with your repository's secrets and cache, so a pull request's own
 code must not run there. Use `pull_request`.
+
+## Pinning and verifying a release
+
+From 1.3.3 on, each release is a GitHub Release, immutable once published: its tag and its assets can never change, and
+GitHub attests them. For a reference that can never move, pin the release's full commit SHA, which its release notes
+give:
+
+```yaml
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.3.3
+```
+
+`v1` moves to each 1.x release. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and a
+statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
+(`*.intoto.jsonl`). To check an archive you downloaded:
+
+```sh
+gh release verify-asset v1.3.3 akatheon-turbo-1.3.3-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.3.3-linux-x86_64.tar.gz --repo Akatheon/turbo \
+  --predicate-type https://akatheon.com/attestations/turbo-release/v1
+```
 
 ## See it run
 
 Public forks with Akatheon Turbo beside their full suites, each with demo pull requests:
-[akatheon-labs/fastapi](https://github.com/akatheon-labs/fastapi) and
-[akatheon-labs/pydantic-ai](https://github.com/akatheon-labs/pydantic-ai).
+[akatheon-labs/fastapi](https://github.com/akatheon-labs/fastapi),
+[akatheon-labs/pydantic-ai](https://github.com/akatheon-labs/pydantic-ai) and
+[akatheon-labs/transformers](https://github.com/akatheon-labs/transformers).
 
 ## Licence
 
