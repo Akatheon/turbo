@@ -159,6 +159,9 @@ a selected test runs whole, so a run never selects fewer tests than the default.
   Gatekeeper, with Akatheon's help ([turbo.akatheon.com](https://turbo.akatheon.com)).
 - `actions/checkout`'s default one-commit checkout is enough: the action fetches the commit its certificates describe
   from `origin`, and runs the full suite (saying so in the summary) if it cannot.
+- A pytest config in a subfolder (for example `backend/pytest.ini`, with the command run from the repository root):
+  name it in the command, as in `python -m pytest --rootdir=. -c backend/pytest.ini backend/tests`. Without that, 1.3.3
+  records no certificates for that layout and the `refresh` step fails, saying so.
 
 ## Licence keys
 
