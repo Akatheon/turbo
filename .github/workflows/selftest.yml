@@ -1,0 +1,37 @@
+# Akatheon Turbo on itself: the documented SHA-pinned line on a small sample project. A push to main refreshes the
+# certificates; a pull request, from a fork too (whose cache access is read-only and which is given no secrets), runs
+# enforce on them. This repository requires every action to be pinned to a full commit SHA.
+name: selftest
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  certificates:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The sample project's environment (hash-pinned)
+        run: python3 -m venv .venv && .venv/bin/pip install --quiet --require-hashes -r .github/selftest/requirements.txt
+      - uses: akatheon/turbo@7d3e5d1860324f85349926d83878d2838e11464c # v1.3.3
+        with:
+          mode: refresh
+          command: .venv/bin/python -m pytest -p no:cacheprovider .github/selftest/tests
+  tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The sample project's environment (hash-pinned)
+        run: python3 -m venv .venv && .venv/bin/pip install --quiet --require-hashes -r .github/selftest/requirements.txt
+      - uses: akatheon/turbo@7d3e5d1860324f85349926d83878d2838e11464c # v1.3.3
+        with:
+          mode: enforce
+          command: .venv/bin/python -m pytest -p no:cacheprovider .github/selftest/tests
