@@ -3,4 +3,4 @@ def add(a, b):
 
 
 def mul(a, b):
-    return a * b
+    return b * a
