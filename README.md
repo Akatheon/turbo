@@ -42,9 +42,11 @@ jobs:
 ```
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.3.1 or 1.2: certificates an earlier Turbo recorded are not read. Pull requests run the full suite, and
-say so, until main's next `refresh` records every test again (once). Since 1.3.2 the cache key names the suite, so
-entries an earlier Turbo saved are never restored; GitHub evicts them after 7 days unused.
+Upgrading from 1.3.2 or 1.3.3: pull requests keep using the certificates already saved, and main's next `refresh`
+records every test again once, saying so (1.4 adds what each test needs from its environment), then updates only what
+each merge touched. Upgrading from 1.3.1 or 1.2: certificates an earlier Turbo recorded are not read. Pull requests run
+the full suite, and say so, until main's next `refresh` records every test again (once). Since 1.3.2 the cache key
+names the suite, so entries an earlier Turbo saved are never restored; GitHub evicts them after 7 days unused.
 Recording sets up your session, package and module fixtures once per recording process, so a fixture that builds a
 wheel or starts a server runs once per process, not once per test. When your command uses `-n` (pytest-xdist), your
 conftest's guards for parallel workers still hold. A test that cannot be recorded alongside others is recorded again on
@@ -78,9 +80,30 @@ runs, and the summary says so. Recording needs Python 3.12 or later, so a lane o
 | `backstop` | `none` | `merge-queue`: on the merge queue's run (`merge_group`), every test runs, as the last check before a merge; pull requests still run the selection |
 | `shards` | | `plan`: how many shard jobs the suite runs in today (default: pytest-split's `--splits N` or pytest-shard's `--num-shards N` in the command) |
 | `one-job-max` | | `plan`: one job runs the selection when it holds at most this many tests (default: when it fits one shard's share, by pytest-split's `.test_durations` where you keep them, else by count) |
+| `bins` | | sharded test jobs: the plan's `bins` output; each job runs its bin of the selection, by file, and a job that cannot select runs every test, unsplit (default: pytest-split's groups) |
+| `bin` | | sharded test jobs with `bins`: this job's bin, `${{ matrix.bin }}` (default: the command's `--group` less one) |
+| `setup-seconds` | `90` | `plan`: the seconds a test job spends before its first test (checkout, install); the plan picks the number of jobs billed the fewest runner minutes that ends no later than today |
+| `runner-rate` | | `plan`: the price of one billed runner minute, to show the plan's estimate in money in the summary |
+| `always-run` | | test files or test IDs, one per line, that run on every pull request (`*` and `**` as in paths) |
+| `always-run-touching` | | file patterns, one per line (`auth/**`): every test that read, loaded or ran a matching file runs on every pull request |
+| `full-suite-on` | `codeowners` | what else runs every test: `codeowners` (a change to CODEOWNERS), file patterns one per line, or `none`. A change to the running workflow or a dependency manifest always runs every test |
+| `test-removal` | `report` | `report`: the receipt lists the tests a change removes; `fail`: the job also fails when a change removes tests |
 
 Outputs: `selected`, `known` (tests with certificates) and `receipt` (the signed receipt's path); with `plan`, also
-`matrix`, `fits-one-job`, `skip` and `basis`.
+`matrix`, `bins`, `fits-one-job`, `skip`, `basis`, `jobs` (how many test jobs the matrix starts) and `billed-minutes`
+(the runner minutes the plan and its jobs are estimated to bill, where test times are known).
+
+## Your team's rules
+
+Rules you set beside what a change selects. They only ever add tests.
+- `always-run`: tests that run on every pull request, such as a smoke or contract test.
+- `always-run-touching`: an area you want covered on every pull request (`auth/**`, `billing/**`): every test that read,
+  loaded or ran a file there runs.
+- `full-suite-on`: by default a change to CODEOWNERS (in any of its three places) runs every test; list file patterns to
+  add your own, or `none`.
+- The receipt and the job summary say how many tests each rule added. They also list the tests a change removes (a
+  deleted test file's tests, and tests pytest no longer collects from a file it still collects); with
+  `test-removal: fail` the job fails when there are any.
 
 ## Sharded jobs: `plan`
 
@@ -92,6 +115,18 @@ test has a certificate, and the change touches no test file, conftest or pytest 
 Python version, so it can run before `actions/setup-python`; in a Python matrix, give it the same `suite` as the lane
 whose shards it sizes.
 
+When the selection does not fit one job, the plan packs its test files, longest first by the recorded durations, and
+chooses the number of jobs by what the runner bills: each job is billed by the started minute and pays its setup
+(`setup-seconds`) again. It takes the number of jobs billed the fewest minutes whose longest job ends no later than one
+shard does today (never more jobs than shards; a tie goes to fewer jobs), and gives the packing as `bins`. The summary
+shows the estimate against every shard today. Pass it to every test job with that job's `bin`: each job runs the selected tests of its own
+files, and pytest-split's options are taken out of its command. A test file the plan did not see (new in the pull
+request) has its bin by a hash of its path, the same in every job. A job that cannot select (no certificates, a
+refusal) runs every test, unsplit, so no test is left to a job that did not run it. Without `bins` the jobs keep
+pytest-split's groups as before. `AKCI_14_BINS=0` on the plan job turns the packing off. A packing of many files
+travels compressed (the file map's JSON, zlib, base64), and one too long for a single environment variable even then
+(over 120,000 bytes; Linux refuses one over 131,072) keeps pytest-split's groups, and the plan's `basis` says so.
+
 ```yaml
 jobs:
   plan:
@@ -99,6 +134,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      bins: ${{ steps.plan.outputs.bins }}
       skip: ${{ steps.plan.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
@@ -122,6 +158,8 @@ jobs:
         with:
           mode: enforce
           command: python -m pytest --splits ${{ matrix.splits }} --group ${{ matrix.group }} tests
+          bins: ${{ needs.plan.outputs.bins }}
+          bin: ${{ matrix.bin }}
           job-key: ${{ toJSON(matrix) }}
           license-key: ${{ secrets.AKATHEON_CI_TOKEN }}
 
@@ -160,8 +198,13 @@ a selected test runs whole, so a run never selects fewer tests than the default.
 - `actions/checkout`'s default one-commit checkout is enough: the action fetches the commit its certificates describe
   from `origin`, and runs the full suite (saying so in the summary) if it cannot.
 - A pytest config in a subfolder (for example `backend/pytest.ini`, with the command run from the repository root):
-  name it in the command, as in `python -m pytest --rootdir=. -c backend/pytest.ini backend/tests`. Without that, 1.3.3
+  name it in the command, as in `python -m pytest --rootdir=. -c backend/pytest.ini backend/tests`. Without that, Turbo
   records no certificates for that layout and the `refresh` step fails, saying so.
+- Vitest: add Vitest's coverage package at your Vitest version (`npm install --save-dev @vitest/coverage-v8@<your vitest
+  version>`). Turbo records what each test file runs through it; without it, every test file runs on every pull request
+  and the summary says so. Jest needs nothing more.
+- Self-hosted runners: the action restores and saves certificates with `actions/cache` v5, which runs on Node 24 and
+  needs GitHub Actions runner 2.327.1 or later. GitHub-hosted runners already qualify.
 
 ## Licence keys
 
@@ -210,7 +253,7 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.3.3
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.0
 ```
 
 `v1` moves to each 1.x release. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and a
@@ -218,16 +261,15 @@ statement, signed by this repository's release workflow, that this archive (buil
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.3.3 akatheon-turbo-1.3.3-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.3.3-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.4.0 akatheon-turbo-1.4.0-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.4.0-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 
 ## See it run
 
 Public forks with Akatheon Turbo beside their full suites, each with demo pull requests:
-[akatheon-labs/fastapi](https://github.com/akatheon-labs/fastapi),
-[akatheon-labs/pydantic-ai](https://github.com/akatheon-labs/pydantic-ai) and
+[akatheon-labs/fastapi](https://github.com/akatheon-labs/fastapi) and
 [akatheon-labs/transformers](https://github.com/akatheon-labs/transformers).
 
 ## Licence
