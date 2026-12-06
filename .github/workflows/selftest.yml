@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: The sample project's environment (hash-pinned)
         run: python3 -m venv .venv && .venv/bin/pip install --quiet --require-hashes -r .github/selftest/requirements.txt
-      - uses: akatheon/turbo@8e74ed528ee340ed337f4fa29379f3915893a7f4 # v1.4.0
+      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
         with:
           mode: refresh
           command: .venv/bin/python -m pytest -p no:cacheprovider --rootdir=. -c .github/selftest/pytest.ini .github/selftest/tests
@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - name: The sample project's environment (hash-pinned)
         run: python3 -m venv .venv && .venv/bin/pip install --quiet --require-hashes -r .github/selftest/requirements.txt
-      - uses: akatheon/turbo@8e74ed528ee340ed337f4fa29379f3915893a7f4 # v1.4.0
+      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
         with:
           mode: enforce
           command: .venv/bin/python -m pytest -p no:cacheprovider --rootdir=. -c .github/selftest/pytest.ini .github/selftest/tests

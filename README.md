@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.1
+      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@<the same SHA> # v1.4.1
+      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -312,11 +312,13 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.1
+      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
 ```
 
-`v1` moves to each 1.x release. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and a
-statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
+`v1` moves to each 1.x release, and `v1.4` to each 1.4.x release, only after that release has passed Akatheon's release
+checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
+(`v1.4.1`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
