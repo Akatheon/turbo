@@ -68,7 +68,7 @@ inputs:
     description: "File patterns, one per line (auth/**, billing/**): every test that read, loaded or ran a matching file runs on every pull request"
     default: ""
   full-suite-on:
-    description: "What else runs every test: codeowners (the default: a change to CODEOWNERS), file patterns one per line, or none. A change to the running workflow or a dependency manifest always runs every test"
+    description: "What else runs every test: codeowners (the default: a change to CODEOWNERS), file patterns one per line, or none. A change to the running workflow, or to a Python dependency manifest or lockfile, always runs every test; an npm lockfile change runs the tests that loaded a changed package, and a package.json change every test that read it"
     default: ""
   test-removal:
     description: "report (default): the receipt lists the tests a change removes | fail: the job also fails when a change removes tests"

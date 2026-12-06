@@ -4,8 +4,8 @@
 # Use is governed by LICENSE.
 set -euo pipefail
 
-VERSION=1.4.0
-SHA256=0cae4d892c95947beab141525f409180d62e469ff8c1e2aaa8fa4d8bd0ec7149
+VERSION=1.4.1
+SHA256=5eb1127e4ede5c785c672c9cc2558d44a2377a57f8cdc2d4e5dd18abe6b343d3
 URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/$VERSION/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
 
 ARG=${1:-}
@@ -44,6 +44,13 @@ fallback() {
     -u OPENAI_API_KEY -u GEMINI_API_KEY -u GOOGLE_API_KEY -u AZURE_API_KEY "${CMD[@]}"
 }
 
+# 1.4.1: the kill switch. AKATHEON_TURBO_OFF=1 (or true), set once where the workflow reads it (for an organisation:
+# `env: AKATHEON_TURBO_OFF: ${{ vars.AKATHEON_TURBO_OFF }}`), turns Turbo off with no other change: nothing is downloaded,
+# the test command runs as written (every test), plan answers every shard
+case "${AKATHEON_TURBO_OFF:-}" in
+  1|true|TRUE|True|yes|on) fallback "turned off by AKATHEON_TURBO_OFF" ;;
+esac
+
 if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
   fallback "Akatheon Turbo runs on Linux x86_64 runners (this one is $(uname -s)-$(uname -m))"
 fi
@@ -52,7 +59,10 @@ DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/akatheon-turbo-$VERSION"
 if [ ! -f "$DIR/.verified" ]; then
   rm -rf "$DIR" "$DIR.tar.gz"
   mkdir -p "$DIR"
-  if ! curl -fsSL --retry 3 --retry-delay 2 "$URL" -o "$DIR.tar.gz"; then
+  # 1.4.1: bounded: a connection that does not open in 15 s, or a transfer slower than 1 KB/s for 20 s, is a failed
+  # attempt, and all attempts together stop after 4 minutes (1.4.0 waited on a stalled server for ever)
+  if ! curl -fsSL --proto '=https,file' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 20 --max-time 180 \
+       --retry 3 --retry-delay 2 --retry-max-time 240 "$URL" -o "$DIR.tar.gz"; then
     rm -f "$DIR.tar.gz"
     fallback "the release archive could not be downloaded"
   fi
@@ -77,4 +87,8 @@ fi
 
 export AKCI_PLUGIN_DIR="$DIR/poly"
 export AKCI_RT_LIB="$DIR/lib/libak_rt.so"
+# 1.4.1: a key the workflow did not give is an empty variable; its name goes too, so no process here holds a key's name
+for k in AKCI_LICENSE_KEY AKATHEON_CI_TOKEN AKCI_SIGNING_KEY AKCI_GITHUB_TOKEN; do
+  [ -n "${!k:-}" ] || unset "$k"
+done
 exec "$DIR/bin/akatheon-ci" action "$@"

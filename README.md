@@ -8,41 +8,85 @@ and whether skipping it would have missed a failure. Switch a job to **enforce**
 
 ## Use
 
+The recommended workflow: the action pinned to a release's commit, a read-only token, signed certificates, every test
+in the merge queue, and one required check.
+
 ```yaml
 name: tests
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:               # with a merge queue: every test runs there (backstop below)
+
+permissions:
+  contents: read             # Turbo needs no write access
 
 jobs:
-  certificates:            # keeps the certificates of main current
+  certificates:              # keeps the certificates of main current
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@v1
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.1
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
-          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}   # private repositories only
+          signing-key: ${{ secrets.AKATHEON_RECEIPT_KEY }}   # signs the certificates and receipts
+          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}      # private repositories only
 
   tests:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@v1
+      - uses: akatheon/turbo@<the same SHA> # v1.4.1
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
-          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}   # private repositories only
+          public-key: <the public key the certificates job's summary shows>   # not a secret
+          backstop: merge-queue                                # merge_group: every test runs
+          license-key: ${{ secrets.AKATHEON_CI_TOKEN }}        # private repositories only
+
+  tests-done:                # the one required status check
+    needs: tests
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
 ```
 
+- **Pinning.** A full commit SHA never moves; each release's notes give it (and see "Pinning and verifying a release"
+  below). To follow every 1.x release instead, use the moving tag:
+  ```yaml
+      - uses: akatheon/turbo@v1
+  ```
+- **Signed certificates.** Make a signing key once (`openssl rand -hex 32`) and store it as the secret
+  `AKATHEON_RECEIPT_KEY`. The certificates job's summary prints its public key: put that in `public-key`. It is not a
+  secret, so pull requests from forks check it too. Certificates the key did not sign, or that changed after, are not
+  read, and every test runs.
+- **Merge queue.** With `merge_group` and `backstop: merge-queue`, every test runs on the merge queue's run, as the last
+  check before a merge; pull requests still run the selection.
+- **One required check.** Require `tests-done` in the branch rule: its name never changes, whatever the jobs before it
+  (a matrix, or `plan`'s shards below).
+- **Turning it off.** `AKATHEON_TURBO_OFF=1` turns Turbo off without editing workflows. Add
+  `env: AKATHEON_TURBO_OFF: ${{ vars.AKATHEON_TURBO_OFF }}` once to each workflow; the organisation variable is then the
+  switch. With it set, nothing is downloaded, your test command runs as written, and `plan` answers every shard.
+- **Dependency changes.** A change to a Python dependency manifest or lockfile (`requirements*.txt`, `pyproject.toml`,
+  `setup.py`, `setup.cfg`, `Pipfile`, `uv.lock`, `poetry.lock`, `pdm.lock`) runs every test (a `pyproject.toml` change
+  confined to the package's own version runs the tests that read the version). In a Vitest or Jest suite, a
+  `package-lock.json` change runs only the tests that loaded a changed package, and every test when the change reaches
+  a package the test runner itself loads (Vitest, Vite, esbuild, Jest, TypeScript, Babel). A `package.json` change
+  runs every test that read the file, which in a Vitest suite is every test, so a dependency bump that edits
+  `package.json` runs every test.
+
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.3.2 or 1.3.3: pull requests keep using the certificates already saved, and main's next `refresh`
+Upgrading from 1.4.0: nothing to change. Main's next `refresh` removes from the certificates the hashes of environment
+values 1.4.0 kept (below, "What it downloads and what it sends"); cache entries 1.4.0 saved for older commits keep them
+until GitHub evicts them (7 days unused), or delete them now with `gh cache delete --all --repo OWNER/REPO` (the next
+`refresh` records every test again). Upgrading from 1.3.2 or 1.3.3: pull requests keep using the certificates already saved, and main's next `refresh`
 records every test again once, saying so (1.4 adds what each test needs from its environment), then updates only what
 each merge touched. Upgrading from 1.3.1 or 1.2: certificates an earlier Turbo recorded are not read. Pull requests run
 the full suite, and say so, until main's next `refresh` records every test again (once). Since 1.3.2 the cache key
@@ -86,7 +130,7 @@ runs, and the summary says so. Recording needs Python 3.12 or later, so a lane o
 | `runner-rate` | | `plan`: the price of one billed runner minute, to show the plan's estimate in money in the summary |
 | `always-run` | | test files or test IDs, one per line, that run on every pull request (`*` and `**` as in paths) |
 | `always-run-touching` | | file patterns, one per line (`auth/**`): every test that read, loaded or ran a matching file runs on every pull request |
-| `full-suite-on` | `codeowners` | what else runs every test: `codeowners` (a change to CODEOWNERS), file patterns one per line, or `none`. A change to the running workflow or a dependency manifest always runs every test |
+| `full-suite-on` | `codeowners` | what else runs every test: `codeowners` (a change to CODEOWNERS), file patterns one per line, or `none`. A change to the running workflow, or to a Python dependency manifest or lockfile, always runs every test (npm: see "Dependency changes" above) |
 | `test-removal` | `report` | `report`: the receipt lists the tests a change removes; `fail`: the job also fails when a change removes tests |
 
 Outputs: `selected`, `known` (tests with certificates) and `receipt` (the signed receipt's path); with `plan`, also
@@ -197,12 +241,17 @@ a selected test runs whole, so a run never selects fewer tests than the default.
   Gatekeeper, with Akatheon's help ([turbo.akatheon.com](https://turbo.akatheon.com)).
 - `actions/checkout`'s default one-commit checkout is enough: the action fetches the commit its certificates describe
   from `origin`, and runs the full suite (saying so in the summary) if it cannot.
-- A pytest config in a subfolder (for example `backend/pytest.ini`, with the command run from the repository root):
-  name it in the command, as in `python -m pytest --rootdir=. -c backend/pytest.ini backend/tests`. Without that, Turbo
-  records no certificates for that layout and the `refresh` step fails, saying so.
-- Vitest: add Vitest's coverage package at your Vitest version (`npm install --save-dev @vitest/coverage-v8@<your vitest
-  version>`). Turbo records what each test file runs through it; without it, every test file runs on every pull request
-  and the summary says so. Jest needs nothing more.
+- A pytest config in a subfolder (for example `backend/pytest.ini`, with the command run from the repository root, as
+  `python -m pytest backend/tests` or `python -m pytest -c backend/pytest.ini backend/tests`): Turbo names the tests from
+  the repository root by adding `--rootdir` to the command when it has none; the config's own folder still decides what
+  its paths mean.
+- Vitest: Turbo records what each test file runs through Vitest's coverage package. When the project has none, the
+  recording installs the one matching your Vitest into the runner's temp folder (your package.json and lockfile are not
+  touched; npm, pnpm and Yarn classic layouts), which needs the npm registry; to skip that download, add it yourself
+  (`npm install --save-dev @vitest/coverage-v8@<your vitest version>`). When it cannot be installed (no network, a
+  registry that refuses), the refresh still passes, says why, and those test files run on every pull request. Jest
+  needs nothing more. Yarn Plug'n'Play (no `node_modules` folder) is not recorded yet: the refresh says so and passes,
+  and every test runs; `nodeLinker: node-modules` in `.yarnrc.yml` gives Turbo certificates.
 - Self-hosted runners: the action restores and saves certificates with `actions/cache` v5, which runs on Node 24 and
   needs GitHub Actions runner 2.327.1 or later. GitHub-hosted runners already qualify.
 
@@ -222,9 +271,11 @@ a selected test runs whole, so a run never selects fewer tests than the default.
 The action downloads one release archive from `dl.akatheon.com`, pinned by SHA-256 in `run.sh`, and runs nothing that
 does not match. When the archive cannot be downloaded or does not match, none of it runs: your test command runs as
 written, every test, and the job summary says why. Akatheon never blocks a build. To keep even that download inside your
-network, mirror the archive and set `AKATHEON_TURBO_URL` to it in the step's `env`; the SHA-256 check still applies.
-Zero source code, secrets, test names, or logs ever leave your runner (optional numeric
-receipt summary can be disabled with `telemetry: off`). Certificates stay in your repository's Actions cache, and
+network, mirror the archive and set `AKATHEON_TURBO_URL` to it in the step's `env` (an `https://` address, or a file on
+the runner); the SHA-256 check still applies. A Vitest project with no `@vitest/coverage-v8` also has the recording fetch
+that one package from the npm registry your project and runner are configured for. Zero source code, secrets, test
+names, or logs ever leave your runner (the optional numeric receipt summary is turned off with `telemetry: off`, which
+an Enterprise key allows). Certificates stay in your repository's Actions cache, and
 receipts on the runner and in your job's summary.
 
 The licence key is checked on the runner, against Akatheon's public key, with no network call. With a valid key, and
@@ -237,6 +288,14 @@ summary:
 - the commit and the receipt's SHA-256 and signature;
 - GitHub's numeric repository ID, run ID and pull request number, and a hash of the job's name (and of `job-key`);
 - the same numbers in a canonical form, signed with the receipt's key, so they can be checked without the receipt.
+
+What certificates keep of your environment: the names of the variables each test read, and, for what code reads while
+modules are imported, a short hash of the value only for runtime flags (`PYTHONHASHSEED`, `PYTHONPATH`,
+`PYTHONWARNINGS`, `TZ`, `LANG`, `LC_*`, `PYTEST_*`, `CI`, `NODE_ENV`, `FORCE_COLOR`, `NO_COLOR`), and `set` for every
+other variable, whatever its name (since 1.4.1). A listed flag whose value holds a URL with a user part, a key, a
+token, a password or a secret is `set` too. The services check keeps a digest of each service setting (`DATABASE_URL`,
+`REDIS_HOST`, ...): for a URL, of its address alone (scheme, host, port and database name; never its user part, query
+or parameters), and never of a variable whose name holds a secret's word.
 
 Without a key, or with `telemetry: off`, nothing is sent to Akatheon. Model API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `GOOGLE_API_KEY`, `AZURE_API_KEY`), the licence key and the signing key are removed from the test processes it starts,
@@ -253,7 +312,7 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.0
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.1
 ```
 
 `v1` moves to each 1.x release. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and a
@@ -261,10 +320,15 @@ statement, signed by this repository's release workflow, that this archive (buil
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.4.0 akatheon-turbo-1.4.0-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.4.0-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.4.1 akatheon-turbo-1.4.1-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.4.1-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
+
+## Security
+
+Report a vulnerability privately: GitHub's [private vulnerability reporting](https://github.com/Akatheon/turbo/security/advisories/new)
+on this repository, or security@akatheon.com. See [SECURITY.md](SECURITY.md).
 
 ## See it run
 
@@ -275,6 +339,9 @@ Public forks with Akatheon Turbo beside their full suites, each with demo pull r
 ## Licence
 
 Proprietary: see [LICENSE](LICENSE). You may run it in your CI during an authorized evaluation, on Akatheon's free
-tier for open-source projects, or with a paid subscription. Patent pending.
+tier for open-source projects, or with a paid subscription. The licence also lets you inspect the release archive for
+your own security review (checksums, attestations, scanners, an SBOM), keep an internal mirror of it for your own
+runners (`AKATHEON_TURBO_URL`), and publicly report a reproducible missed failure on a public open-source repository.
+Patent pending.
 
 Copyright (c) 2026 Beaverise Inc. ("Akatheon").

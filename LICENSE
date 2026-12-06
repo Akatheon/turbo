@@ -12,24 +12,38 @@ library and output (including certificates and receipts) they contain or produce
    for open-source projects; or (c) an active paid subscription. No other right is granted, by implication or
    otherwise.
 
-2. Restrictions. You may not, and may not allow anyone else to:
+2. Restrictions. Except as Section 2A permits, you may not, and may not allow anyone else to:
    (a) reverse engineer, decompile, disassemble, recover symbols from, or otherwise attempt to derive the source
        code, structure or algorithms of the Software;
    (b) unpack, extract or inspect the release archive or its contents other than by the Software's own execution
-       within a CI workflow;
+       within a CI workflow or as Section 2A(i) permits;
    (c) modify, adapt, translate or create derivative works of the Software;
    (d) copy, redistribute, sublicense, sell, rent, lease, host or otherwise make the Software available to any
-       third party;
-   (e) use the Software, or its outputs or certificates, to build, train, calibrate or improve a competing
+       third party (an internal mirror under Section 2A(ii) is not making it available to a third party);
+   (e) use the Software, or its outputs or certificates, to build, train, calibrate, benchmark or improve a competing
        test-selection or CI product or service; or
    (f) publish or disclose benchmarks or performance comparisons of the Software without the prior written
-       consent of Beaverise Inc.
+       consent of Beaverise Inc., other than a report Section 2A(iii) permits.
 
-   Notwithstanding Section 2(f), You may publicly report a reproducible deterministic false negative (a test failure
-   caught by a full-suite run on the same commit and environment that the Software skipped in `enforce` mode)
-   observed on a public open-source repository, provided the report includes the commit SHA, workflow configuration,
-   and steps to reproduce. All throughput, latency, or competitive performance benchmarking remains subject to prior
-   written consent.
+2A. Permitted uses. Despite Section 2, you may:
+   (i) Security review. Inspect the release archive and its contents for your own organization's security,
+       compliance and supply-chain review: list and hash its files, verify its SHA-256 checksum and its artifact
+       attestation, scan it with security and malware tools, produce a software bill of materials (SBOM) or a licence
+       inventory of it, and observe its behavior, network connections and file access while it runs in your own CI.
+       This does not permit decompiling, disassembling or otherwise deriving the Software's source code or algorithms
+       beyond what such tools report. You may share the results only within your organization, with your auditors and
+       advisors under a duty of confidentiality, and with Beaverise Inc.
+   (ii) Internal mirror. Keep unmodified copies of the release archive and its checksum file on storage you control
+       that only your own organization's CI runners can reach, and have the Software download that copy (through
+       `AKATHEON_TURBO_URL`) on self-hosted, network-restricted or air-gapped runners, while one of Section 1's rights
+       applies to you. The copies remain subject to this License, must not be reachable by any third party, and must be
+       deleted when your right to execute the Software ends.
+   (iii) Missed-failure reports. In good faith, publicly report a reproducible missed failure observed on a public
+       open-source repository: a test the Software left out of an `enforce` run that fails in a full-suite run of the
+       same commit, in the same environment. The report must include the commit SHA, the workflow configuration and
+       the steps to reproduce. We ask that you also send it to security@akatheon.com or through private vulnerability
+       reporting on github.com/Akatheon/turbo, so it can be fixed. Throughput, latency, cost and competitive
+       performance benchmarking remain subject to Section 2(f).
 
 3. Ownership. The Software is licensed, not sold. Beaverise Inc. and its licensors keep all right, title and
    interest in the Software, including all intellectual property rights.
