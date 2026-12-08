@@ -4,8 +4,8 @@
 # Use is governed by LICENSE.
 set -euo pipefail
 
-VERSION=1.4.1
-SHA256=5eb1127e4ede5c785c672c9cc2558d44a2377a57f8cdc2d4e5dd18abe6b343d3
+VERSION=1.4.2
+SHA256=b02e04f9b68bbb6a633de1da60f15dff5ae7d87bf3ead4e1878c19aa861caf98
 URL=${AKATHEON_TURBO_URL:-https://dl.akatheon.com/turbo/$VERSION/akatheon-turbo-$VERSION-linux-x86_64.tar.gz}
 
 ARG=${1:-}

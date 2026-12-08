@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.2
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
+      - uses: akatheon/turbo@<the same SHA> # v1.4.2
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -83,10 +83,14 @@ jobs:
   `package.json` runs every test.
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
-Upgrading from 1.4.0: nothing to change. Main's next `refresh` removes from the certificates the hashes of environment
+Upgrading from 1.4.1: nothing to change. In a suite that uses pytest-dependency, certificates an earlier version recorded
+are read as an earlier Turbo's: pull requests run every test, and say so, until main's next `refresh` records every
+test again (once, and as long as a first recording takes), since earlier versions could record a test with `depends=`
+without the code it calls.
+Upgrading from 1.4.0: nothing else to change. Main's next `refresh` removes from the certificates the hashes of environment
 values 1.4.0 kept (below, "What it downloads and what it sends"); cache entries 1.4.0 saved for older commits keep them
 until GitHub evicts them (7 days unused), or delete them now with `gh cache delete --all --repo OWNER/REPO` (the next
-`refresh` records every test again). Upgrading from 1.3.2 or 1.3.3: pull requests keep using the certificates already saved, and main's next `refresh`
+`refresh` records every test again). Upgrading from 1.3.2 or 1.3.3: pull requests keep using the certificates already saved (in a suite that uses pytest-dependency, as from 1.4.1), and main's next `refresh`
 records every test again once, saying so (1.4 adds what each test needs from its environment), then updates only what
 each merge touched. Upgrading from 1.3.1 or 1.2: certificates an earlier Turbo recorded are not read. Pull requests run
 the full suite, and say so, until main's next `refresh` records every test again (once). Since 1.3.2 the cache key
@@ -245,6 +249,15 @@ a selected test runs whole, so a run never selects fewer tests than the default.
   `python -m pytest backend/tests` or `python -m pytest -c backend/pytest.ini backend/tests`): Turbo names the tests from
   the repository root by adding `--rootdir` to the command when it has none; the config's own folder still decides what
   its paths mean.
+- Turbo works from the repository's top level, where the action runs. A step that runs it from a subfolder runs every
+  test and keeps no certificates, and a notice says why.
+- pytest-dependency: a test file whose tests declare `depends=` is recorded whole, in its own order, and a pull request
+  job keeps your command's paths and runs each selected test's prerequisites with it. Not followed: a prerequisite named
+  at run time through a helper module, a conftest.py fixture or a plugin, or a test of another file named at run time;
+  the dependent test then skips when its prerequisite is not selected, as in your own run when it is missing.
+- Django with pytest-django: the recording keeps the options your addopts give to set up the tests (such as `--ds`),
+  gives each recording process its own test database as your pytest-xdist workers have, and pull request jobs keep
+  pytest-django's order (database tests, then transactional ones, then the rest).
 - Vitest: Turbo records what each test file runs through Vitest's coverage package. When the project has none, the
   recording installs the one matching your Vitest into the runner's temp folder (your package.json and lockfile are not
   touched; npm, pnpm and Yarn classic layouts), which needs the npm registry; to skip that download, add it yourself
@@ -312,18 +325,18 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@ffc2cede59c531069fdcbdeb2a8f0ad5f54935fd # v1.4.1
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.2
 ```
 
 `v1` moves to each 1.x release, and `v1.4` to each 1.4.x release, only after that release has passed Akatheon's release
 checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
-(`v1.4.1`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+(`v1.4.2`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
 a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.4.1 akatheon-turbo-1.4.1-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.4.1-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.4.2 akatheon-turbo-1.4.2-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.4.2-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 
