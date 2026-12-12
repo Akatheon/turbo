@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@561843a4ed66c8301d9c92a37ddf2254725d5b71 # v1.4.2
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.3
         with:
           mode: refresh
           command: python -m pytest -n 4 tests
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... install your project as you do today ...
-      - uses: akatheon/turbo@561843a4ed66c8301d9c92a37ddf2254725d5b71 # v1.4.2
+      - uses: akatheon/turbo@<the same SHA> # v1.4.3
         with:
           mode: shadow       # then: enforce
           command: python -m pytest -n 4 tests
@@ -63,10 +63,14 @@ jobs:
   ```yaml
       - uses: akatheon/turbo@v1
   ```
-- **Signed certificates.** Make a signing key once (`openssl rand -hex 32`) and store it as the secret
-  `AKATHEON_RECEIPT_KEY`. The certificates job's summary prints its public key: put that in `public-key`. It is not a
-  secret, so pull requests from forks check it too. Certificates the key did not sign, or that changed after, are not
-  read, and every test runs.
+- **Signed certificates, and who holds which key.** Signing is optional: a public repository needs no key and no secret,
+  and a private one starts with one secret, `AKATHEON_CI_TOKEN`. To sign, make a key once (`openssl rand -hex 32`) and
+  store it as the secret `AKATHEON_RECEIPT_KEY`. Only the certificates job, which runs on pushes to main, holds it. Its
+  summary prints the key's public half, which goes in the pull request job's `public-key`: that is not a secret, so pull
+  requests from forks check it too, and no pull request job holds anything that can sign certificates. Certificates the
+  key did not sign, or that changed after, are not read, and every test runs. Each pull request job signs its own
+  receipt with a key made for that run alone and held in memory, and the receipt carries that key's public half, so it
+  can be checked on its own.
 - **Merge queue.** With `merge_group` and `backstop: merge-queue`, every test runs on the merge queue's run, as the last
   check before a merge; pull requests still run the selection.
 - **One required check.** Require `tests-done` in the branch rule: its name never changes, whatever the jobs before it
@@ -83,6 +87,14 @@ jobs:
   `package.json` runs every test.
 
 The first `refresh` on main records certificates for every test; later ones update only what each merge touched.
+Upgrading from 1.4.2: nothing to change. A Vitest or Jest command that names its config in two words (`vitest --config
+vitest.config.mjs --run`, `jest -c jest.config.js`) works as written: 1.4.2 took the config's file for a test path and
+dropped it, so the recording kept no coverage and every pull request job failed (`--config=FILE` was not affected).
+A command with options the recording also sets in each file's own run (a Jest worker count, Jest's `--cacheDirectory`
+or `--coverageDirectory`, Vitest's `--passWithNoTests` or `--watch=false`) still records no coverage, as on 1.4.2, so
+every test runs on every pull request; the summary now says why.
+Certificates 1.4.2 recorded for such a suite hold no passing test: pull requests run every test, and pass, until main's
+next `refresh` records the suite again (once, in full).
 Upgrading from 1.4.1: nothing to change. In a suite that uses pytest-dependency, certificates an earlier version recorded
 are read as an earlier Turbo's: pull requests run every test, and say so, until main's next `refresh` records every
 test again (once, and as long as a first recording takes), since earlier versions could record a test with `depends=`
@@ -265,6 +277,9 @@ a selected test runs whole, so a run never selects fewer tests than the default.
   registry that refuses), the refresh still passes, says why, and those test files run on every pull request. Jest
   needs nothing more. Yarn Plug'n'Play (no `node_modules` folder) is not recorded yet: the refresh says so and passes,
   and every test runs; `nodeLinker: node-modules` in `.yarnrc.yml` gives Turbo certificates.
+- A recording in which no test file runs a single test (a config that does not load, a missing setup file) passes, as
+  before, and since 1.4.3 its summary says so and quotes the runner: those files run on every pull request until their
+  tests can run in the recording. A refresh in which Vitest or Jest lists no test file fails and quotes the runner.
 - Self-hosted runners: the action restores and saves certificates with `actions/cache` v5, which runs on Node 24 and
   needs GitHub Actions runner 2.327.1 or later. GitHub-hosted runners already qualify.
 
@@ -325,18 +340,18 @@ GitHub attests them. For a reference that can never move, pin the release's full
 give:
 
 ```yaml
-      - uses: akatheon/turbo@561843a4ed66c8301d9c92a37ddf2254725d5b71 # v1.4.2
+      - uses: akatheon/turbo@<the release's 40-character commit SHA> # v1.4.3
 ```
 
 `v1` moves to each 1.x release, and `v1.4` to each 1.4.x release, only after that release has passed Akatheon's release
 checks and a live check on GitHub's runners; only a repository administrator can move them, and a release's own tag
-(`v1.4.2`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
+(`v1.4.3`) can never move or be deleted. Each release also carries the archive `run.sh` downloads, its `SHA256SUMS`, and
 a statement, signed by this repository's release workflow, that this archive (built by Akatheon) is the release's
 (`*.intoto.jsonl`). To check an archive you downloaded:
 
 ```sh
-gh release verify-asset v1.4.2 akatheon-turbo-1.4.2-linux-x86_64.tar.gz --repo Akatheon/turbo
-gh attestation verify akatheon-turbo-1.4.2-linux-x86_64.tar.gz --repo Akatheon/turbo \
+gh release verify-asset v1.4.3 akatheon-turbo-1.4.3-linux-x86_64.tar.gz --repo Akatheon/turbo
+gh attestation verify akatheon-turbo-1.4.3-linux-x86_64.tar.gz --repo Akatheon/turbo \
   --predicate-type https://akatheon.com/attestations/turbo-release/v1
 ```
 
